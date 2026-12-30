@@ -44,17 +44,29 @@ def cells(c8):    # середина ракеты готовыми клетка�
                 o+=[pc|(0x10 if c8 and pc!=0xC0 else 0),t[p]<<4|t[q]]
     return o
 out.append('\tIF COLOR8'); db('RocketCells',cells(1)); out.append('\tELSE'); db('RocketCells',cells(0)); out.append('\tENDIF')
-v=bkref.VM(dict(m)); v.r[6]=0o760; v.wm=0; v.push(0o100); v.r[7]=S['ExpandSprite8']   # станция: ширина удваивается, как в оригинале
-while v.r[7]!=0o100: v.step()
-B=S['Sprite8Buf']+4; db('Boss8Spr',[v.m[B+16*r+c] for c in range(16) for r in range(62)],'16 x 62')
-for n,l in(('Sound8','Sound8$'),('SoundMillion','SoundMillionData'),('SoundHitAmmo',)*2,('ShootSnd','ShootSndData'),('SoundRocketDead',)*2,('SoundRocketFrags',)*2,('Sound7','Sound7$'),('SoundLiveBox','SoundLiveBoxCatch'),('Sound1','Sound1$'),('Sound2','Sound2$'),('Sound3','Sound3$'),('Sound4','Sound4$'),('Sound6','Sound6$')):
+a=S['SpriteObj8.2']; db('PackBoss',[M[a+8*r+c] for c in range(8) for r in range(31)],'станция 8 x 31, на старте удваивается')
+def lz(d):
+    o=[]; lit=[]; i=0
+    def fl():
+        while lit: k=lit[:127]; o.extend([len(k)]+k); del lit[:127]
+    while i<len(d):
+        b=(0,0)
+        for j in range(max(0,i-255),i):
+            l=0
+            while i+l<len(d) and l<127 and d[j+l]==d[i+l]: l+=1
+            b=max(b,(l,i-j))
+        if b[0]>=(4 if lit else 3) or b[0]==3: fl(); o+=[128+b[0],b[1]]; i+=b[0]
+        else: lit.append(d[i]); i+=1
+    fl(); return o+[0]
+a=S['SpriteFin1']+4; db('PackShip',lz([M[a+26*r+c] for c in range(26) for r in range(49)]),'корабль 26 x 49, сжат')
+for n,l in(('Sound8','Sound8$'),('SoundMillion','SoundMillionData'),('SoundHitAmmo',)*2,('ShootSnd','ShootSndData'),('SoundRocketDead',)*2,('SoundRocketFrags',)*2,('Sound7','Sound7$'),('SoundLiveBox','SoundLiveBoxCatch'),('Sound1','Sound1$'),('Sound2','Sound2$'),('Sound3','Sound3$'),('Sound4','Sound4$'),('Sound6','Sound6$'),('Sound10','Sound10$'),('Sound11','Sound11$')):
     a=S[l]; d=[w(a)]; a+=2
     while w(a): d.append(max(1,round(w(a)*8/9))); a+=2
     out.append(f'{n}:\tdw '+','.join(map(str,d+[0])))
 db('Font',sum([glyphs[c] for c in order],[]),'%d знаков по 10 строк'%len(order))
 out.append('; буквы К и М')
 E=lambda t:','.join(map(str,enc(t)))
-for n,t in(('strPause','ПАУЗА - 1'),('strMillion','МИЛЛИОН 0-8'),('strIgra','ИГРА'),('strOver','ОКОНЧЕНА'),('strSecond','COENSD    ****  '),('strPresent','ПРЕДСТАВЛЯЕТ'),
+for n,t in(('strPause','ПАУЗА - 1'),('strMillion','МИЛЛИОН 0-9'),('strIgra','ИГРА'),('strOver','ОКОНЧЕНА'),('strSecond','COENSD    ****  '),('strPresent','ПРЕДСТАВЛЯЕТ'),
     ('strAuthor','БОРТНИК  БОРИС'),('strMoscow','г.МОСКВА'),('strDate','26.01.1991'),('strGame','GAME'),('strControl','УПРАВЛЕНИЕ')): out.append(n+':\tdb '+E(t)+',#FF')
 out.append('strBil:\tdb '+E('(C)  BIL ')+',#FF,'+E('corp')+',#FF,'+E('.')+',#FF')
 def snd(d): out.append('\tdw '+','.join(str(x if i==0 else max(1,round(x*8/9))) for i,x in enumerate(d))+',0')
@@ -69,8 +81,8 @@ menu('datMenu3',((0o61406,52,'ОТ КЛАВИАТУРЫ'),(0o64010,48,'ОТ ДЖ
 def info(n,a):      # шагов по 2 строки, столбец-клетка, длина, знаки; 0 - конец
     a=S[a]; out.append(n+':')
     while M[a+3] or M[a+2]:
-        k,c,l=M[a:a+3]; assert k%2==0 and c%2==0
-        out.append(f'\tdb {k//2},{c//2},{l},'+E(bytes(M[a+3:a+3+l]).decode('koi8-r'))); a+=3+l
+        k,c,l=M[a:a+3]; assert c%2==0
+        out.append(f'\tdb {(k+1)//2},{c//2},{l},'+E(bytes(M[a+3:a+3+l]).decode('koi8-r'))); a+=3+l
     out.append(f'\tdb {(M[a]+1)//2},0,0,0')
 info('datInfo','datInfo$')
 db('SprDrop',M[S['SpriteDrop']:S['SpriteDrop']+11])
@@ -80,5 +92,16 @@ db('sprSecond',M[S['sprSecond']:S['sprSecond']+180])
 k,mm=enc('К')[0],enc('М')[0]
 out.append(f'KM_K\tequ {k}\nKM_M\tequ {mm}')
 open('src/data.inc','w').write('; Создано tools/convert.py - руками не править\n'+'\n'.join(out)+'\n')
+out.clear()   # данные финала - в верхнюю память
+M[S['datText7$']+4+10+1+1]=8   # в оригинале 7: нечётный столбец, полклетки
+for n in 7,8,9,10,11: info('datFin%d'%n,'datText%d$'%n)
+for n,t in(('strBally','BALLY'),('strPlanet','PLANET'),('strMe','У МЕНЯ'),('strAll','ВСЕ')): out.append(n+':\tdb '+E(t)+',#FF')
+a=S['SpriteFin2']+4; db('SpriteFin2',[M[a+6*r+c] for c in range(6) for r in range(31)],'планета 6 x 31')
+t=[]
+for b in range(256):
+    q=[b>>2*i&3 for i in range(4)]; n=q.count(1)
+    if n>=3: t+=[b,4*n+3,sum(8>>i for i in range(4) if q[i]==1)]
+db('BlueTab',t,'байт, вес, точки'); out.append('BLUE_N\tequ %d'%(len(t)//3))
+open('src/data2.inc','w').write('; Создано tools/convert.py - руками не править\n'+'\n'.join(out)+'\n')
 sh=lambda x:((x&63)|64)<<8|x>>6&255 if x else 0
 a=S['T46.Arr0']; open('src/stars.inc','w').write('; Stars0..Stars3\n'+'\n'.join('\tdw '+','.join('#%04X'%sh(w(a+16*i+2*j)) for j in range(8)) for i in range(4))+'\n')

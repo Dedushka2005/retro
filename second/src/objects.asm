@@ -1007,7 +1007,7 @@ Clr2:   xor a
         ld (hl),a
         dec l
         ld a,h
-        cp #50
+.edge   cp #50
         ld c,2
         jp c,FlushC
         xor 1
@@ -1081,7 +1081,7 @@ Put2:   ld (hl),#AA
         ld (hl),#55
         dec l
         ld a,h
-        cp #50
+.edge   cp #50
         ld c,2
         jp c,FlushC
         xor 1

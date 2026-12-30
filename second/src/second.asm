@@ -44,6 +44,15 @@ startprog:
         ld sp,STACK
         ld a,#91
         ld (CTL),a
+        ld hl,endprog           ; финал - в верхнюю память
+        ld de,HIRAM
+.h      ld a,(hl)
+        ld (de),a
+        inc hl
+        inc de
+        ld a,d
+        cp high (HIEND+255)
+        jp nz,.h
         ld hl,VARS
         ld de,VARSEND
 .c      ld (hl),0
@@ -66,6 +75,7 @@ startprog:
         ld hl,#ACE1
         ld (Seed),hl
 
+        call ExpandBoss
         call ClearVideo         ; и поля по бокам от картинки БК
         jp Intro
 
@@ -721,7 +731,7 @@ GetDigit:
         rlca
         ld a,b
         ret c
-        cp 8
+        cp 9
         jp nz,.dg
         xor a
         ret
@@ -2320,7 +2330,6 @@ RocketDead:
         jp nz,.l
         ld hl,SoundRocketDead
         call Trap14
-GameWon:                        ; (финал - следующий этап работы)
 GameOver:
         ld sp,STACK
         ld a,#EE                ; слово растёт прямо поверх поля боя
@@ -2341,6 +2350,14 @@ GameOver:
         ld de,strOver
         ld bc,5*256+#77
         call Trap06
+        LDBK 54414o
+        call PutScore
+        call CheckKey
+        call WaitRelease
+        jp DrawMenu1
+; счёт крупно красным в HL
+PutScore:
+        push hl
         ld hl,Score             ; цифры счёта и два нуля
         ld de,ScoreTxt
         ld b,3
@@ -2357,13 +2374,57 @@ GameOver:
         inc de
         dec a
         ld (de),a
-        LDBK 54414o
+        pop hl
         ld de,ScoreTxt
         ld bc,5*256+#FF
-        call Trap06
-        call CheckKey
-        call WaitRelease
-        jp DrawMenu1
+        jp Trap06
+; станция 8-го миллиона: 8 x 31 -> вдвое шире и выше, в Boss8Spr по столбцам
+ExpandBoss:
+        ld hl,Boss8Spr
+        ld de,PackBoss
+        ld c,8
+.c      ld b,31
+        push de
+        call .col
+        pop de
+        ld b,31
+        call .colh
+        dec c
+        jp nz,.c
+        ret
+.col    ld a,(de)
+        inc de
+        call .put
+        dec b
+        jp nz,.col
+        ret
+.colh   ld a,(de)
+        inc de
+        rrca
+        rrca
+        rrca
+        rrca
+        call .put
+        dec b
+        jp nz,.colh
+        ret
+.put    push bc                 ; точки 0 и 1 -> по две каждая, две строки
+        and 15
+        ld c,a
+        add a,a
+        add a,a
+        or c
+        and #33
+        ld c,a
+        add a,a
+        add a,a
+        or c
+        ld (hl),a
+        inc hl
+        ld (hl),a
+        inc hl
+        pop bc
+        ret
 
 ; ================================================================================
 ;  Коробка с жизнью
@@ -2483,12 +2544,6 @@ InitTabEnd:
         include "data.inc"
 endprog:
         ASSERT endprog <= SHADOW
-        IF COLOR8
-        savebin "second8.bin",startprog,endprog-startprog
-        ELSE
-        savebin "second5.bin",startprog,endprog-startprog
-        ENDIF
-
         org VARS
 Seed    ds 2
 InitVars:
@@ -2608,4 +2663,26 @@ LnCells ds 1
         align 256
 LnTab   ds 4*32
 TMTab   ds 32
+TxFin   ds 1
+TxCol   ds 1
+TxWait  ds 2
+BgL     ds 1
+BgCol   ds 1
+BgC     ds 1
+BgN     ds 1
+FinPos  ds 2
 VARSEND:
+Boss8Spr ds 26*49               ; станция 16 x 62, в финале - корабль 26 x 49
+HIRAM:
+        org endprog
+        disp HIRAM
+        include "final.asm"
+HIEND:
+        ent
+endimg:
+        ASSERT HIEND <= STACK-#50
+        IF COLOR8
+        savebin "second8.bin",startprog,endimg-startprog
+        ELSE
+        savebin "second5.bin",startprog,endimg-startprog
+        ENDIF

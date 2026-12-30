@@ -1500,14 +1500,88 @@ INFO_WAIT equ 4760             ; 57 мс на шаг
 LINES   equ 32                  ; запись: столбец экрана, клеток, строка, высота
 ShowInfo:
         call ClearVideo
+        ld de,C_RED*256+#55
+        ld hl,INFO_WAIT
+        xor a
+        call TxSet
+        xor a
+        ld (Trap02.od+1),a
         ld de,datInfo
         call Trap02
         jp DrawMenu1
-Trap02: xor a
+; текст с чистого экрана: D - цвет, E - #55, если точка светит и соседу слева,
+; HL - длительность шага, A<>0 - клавишей не прервать
+TxSet:  ld (TxFin),a
+        ld (TxWait),hl
+        ld a,d
+        ld (TxCol),a
+        ld a,e
+        ld (Trap02.bl+1),a
+        ld a,1
+        ld (Trap02.od+1),a
+        xor a
         ld (LnHead),a
         ld (LnCnt),a
-        ld a,C_RED
+        ld (BgN),a
+        ret
+; крупная надпись, которая поедет вместе с текстом: B - строка, C - строк в точке, D - цвет
+BigSet: ld a,b
+        ld (BgL),a
+        ld a,d
+        ld (BgCol),a
+        ld a,c
+        ld (BgC),a
+        ld a,9
+        ld (BgN),a
+        ret
+; Цвет надписи один, поэтому хватает протянуть вверх первую строку каждого ряда точек
+BigStep:
+        ld a,(BgN)
+        or a
+        ret z
+        ld b,a
+        ld a,(BgCol)
         ld (PC_),a
+        ld a,(BgC)
+        ld e,a
+        ld a,(BgL)
+        ld l,a
+.r      ld a,l
+        or a
+        jp z,.sk                ; этот ряд у самого края
+        dec a
+        ld a,0                  ; nop
+        jp z,.o
+        ld a,#77                ; ld (hl),a
+.o      ld (.w2),a
+        ld h,#98+2
+        ld c,28
+.c      ld a,(hl)
+        dec l
+        ld (hl),a
+        dec l
+.w2     ld (hl),a
+        inc l
+        inc l
+        inc h
+        dec c
+        jp nz,.c
+.sk     ld a,l
+        add a,e
+        ld l,a
+        dec b
+        jp nz,.r
+        ld hl,BgL
+        ld a,(hl)
+        sub 2
+        ld (hl),a
+        ret nc
+        add a,e
+        ld (hl),a
+        ld hl,BgN
+        dec (hl)
+        ret
+Trap02:
 .next   ld a,(de)               ; шагов до строки, 0 - конец
         inc de
         or a
@@ -1516,7 +1590,9 @@ Trap02: xor a
 .sc     push de
         push bc
         call .step
-        call IsPressed          ; клавиша - выход
+        ld a,(TxFin)
+        or a
+        call z,IsPressed        ; клавиша - выход
         pop bc
         pop de
         ret z
@@ -1550,7 +1626,8 @@ Trap02: xor a
         ld (hl),0
         pop bc
         pop de
-        xor a
+; строка 0 у всех знаков пустая; с 1 начинаем, чтобы текст встал как на БК
+.od     ld a,1
 .g      push af                 ; пять пар строк знаков
         push de
         push bc
@@ -1589,7 +1666,7 @@ Trap02: xor a
         pop af
         add a,2
         cp 10
-        jp nz,.g
+        jp c,.g
 .e      inc de                  ; через знаки
         dec b
         jp nz,.e
@@ -1600,7 +1677,7 @@ Trap02: xor a
         push de
         ld b,a
         rrca                    ; точка светит и соседу слева
-        and #55
+.bl     and #55
         or b
         ld b,a
         ld d,high TabNib
@@ -1636,7 +1713,10 @@ Trap02: xor a
         ASSERT low LnTab == 0
         ret
 ; всё на 2 точки вверх
-.step   xor a
+.step   call BigStep
+        ld a,(TxCol)
+        ld (PC_),a
+        xor a
         ld (LnCells),a
         ld a,(LnCnt)
         or a
@@ -1674,10 +1754,10 @@ Trap02: xor a
 .m      add hl,de
         dec b
         jp nz,.m
-        ld a,low INFO_WAIT
+        ld a,(TxWait)
         sub l
         ld c,a
-        ld a,high INFO_WAIT
+        ld a,(TxWait+1)
         sbc a,h
         ld b,a
         ret c
@@ -1758,3 +1838,95 @@ Trap02: xor a
         jp nz,.cl
 .rs     ld sp,0
         ret
+
+; ---- для финала: корабль и планета
+ShipFix:
+        ld hl,(FinPos)
+        ld de,Boss8Spr
+        ld b,26
+.c      push bc
+        push hl
+        ld c,7
+.r      REPT 7
+        ld a,(de)
+        cp (hl)
+        call nz,Repair.fix
+        inc de
+        inc l
+        ENDR
+        dec c
+        jp nz,.r
+        pop hl
+        inc h
+        pop bc
+        dec b
+        jp nz,.c
+        ret
+; вернуть на экран испорченные звёздами и осколками байты картинки
+Repair: push bc
+        push hl
+.r      ld a,(de)
+        cp (hl)
+        call nz,.fix
+        inc de
+        inc l
+        dec c
+        jp nz,.r
+        pop hl
+        inc h
+        pop bc
+        dec b
+        jp nz,Repair
+        ret
+.fix    ld (hl),a
+        push hl
+        push de
+        push bc
+        ld c,1
+        call FlushC
+        pop bc
+        pop de
+        pop hl
+        ret
+ShipPut:
+        ld hl,(FinPos)
+        push hl
+        ld de,Boss8Spr
+        ld bc,26*256+49
+        call PutRect
+        pop hl
+        ld bc,27*256+51
+        jp FlushN
+
+; 1..127 - столько байтов подряд, 128+n, d - n байтов с расстояния d, 0 - конец
+Unpack: ld a,(hl)
+        inc hl
+        or a
+        ret z
+        jp m,.m
+        ld b,a
+.l      ld a,(hl)
+        ld (de),a
+        inc hl
+        inc de
+        dec b
+        jp nz,.l
+        jp Unpack
+.m      and #7F
+        ld b,a
+        ld a,e
+        sub (hl)
+        inc hl
+        push hl
+        ld l,a
+        ld a,d
+        sbc a,0
+        ld h,a
+.c      ld a,(hl)
+        ld (de),a
+        inc hl
+        inc de
+        dec b
+        jp nz,.c
+        pop hl
+        jp Unpack
