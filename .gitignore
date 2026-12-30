@@ -1,0 +1,5 @@
+__pycache__/
+*.sym
+*.so
+*.lst
+*_src.zip

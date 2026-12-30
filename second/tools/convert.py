@@ -1,0 +1,61 @@
+"""Данные из исходника БК -> src/data.inc, src/stars.inc. Запуск: python3 tools/convert.py"""
+import os,sys
+R=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); sys.path.insert(0,R+'/tools'); os.chdir(R)
+import bkref; from font import glyphs,order,enc
+m,S,loc=bkref.assemble('orig/second_game_optimize.asm'); M=bytearray(65536)
+for a,v in m.items(): M[a]=v
+w=lambda a:M[a]|M[a+1]<<8
+out=[]
+def db(name,d,c=''):
+    out.append(f'{name}:'+(f'  ; {c}' if c else ''))
+    for i in range(0,len(d),16): out.append('\tdb '+','.join('#%02X'%x for x in d[i:i+16]))
+def align(): out.append('\talign 256')
+align()
+lit=[sum(8>>i for i in range(4) if (b>>2*i)&3) for b in range(256)]
+db('TabLeft',[x<<4 for x in lit]); db('TabRight',lit)
+litn=[sum(8>>i for i in range(4) if (b>>2*i)&2) for b in range(256)]
+db('TabLeftN',[x<<4 for x in litn]); db('TabRightN',litn)
+def pr(b):   # сила*4 + код для битов 7-6 порта цвета; в клетке побеждает большее значение
+    p=[(b>>2*i)&3 for i in range(4)]; c={k:p.count(k) for k in(2,3) if k in p}
+    if not c: return 4+3 if 1 in p else 0
+    k=max(c.values()); q=next(x for x in p if x in c and c[x]==k)
+    return (k+1)*4+{2:2,3:1}[q]
+db('TabColor',[pr(b) for b in range(256)])
+own=lambda b:pr(b)>=8
+pc5=lambda b:pr(b)<<6&0xC0
+db('TabSL',[(litn if own(b) else lit)[b]<<4 for b in range(256)],'вторая половина клетки пуста: точки сразу'); db('TabSR',[(litn if own(b) else lit)[b] for b in range(256)])
+out.append('\tIF COLOR8'); db('TabPC',[pc5(b)|(0 if pc5(b)==0xC0 else 0x10) for b in range(256)]); out.append('\tELSE'); db('TabPC',[pc5(b) for b in range(256)]); out.append('\tENDIF')
+for n,l in(('SpriteObj%s'%x.replace('.',''),'SpriteObj'+x) for x in('1','2','3','4','5','5.2','6','7','7.2','7.3','8')): EXTRA=globals().setdefault('EXTRA',[]); EXTRA.append((n,l))
+align()
+db('TabNib',[(5 if b&1 else 0)|(0x50 if b&2 else 0) for b in range(16)]+[(5 if b&4 else 0)|(0x50 if b&8 else 0) for b in range(16)]+[sum(0xC0>>2*i for i in range(4) if b>>i&1) for b in range(16)],'полбайта знака -> 2 байта тени, байт экрана')
+def spr(name,head=True,lab=None):
+    a=S[lab or name]; h,b=w(a),w(a+2); d=M[a+4:a+4+h*b]; c=[d[r*b+x] for x in range(b) for r in range(h)]
+    db(name,([h,b] if head else [])+c,f'{b} x {h}')
+for n in('SprRocket','SprFlame1','SprFlame2'): spr(n,False)
+for n in('SpriteAmmoBox','SpriteLiveBox','SpriteWeapon0','SpriteWeapon1','SpriteWeapon2','SpriteWeapon3','SprMeteorToRt1','SprMeteorToRt2','SprMeteorToLt1','SprMeteorToLt2'): spr(n)
+for n,l in EXTRA: spr(n,True,l)
+a=S['SprRocket']+4; R=[[M[a+8*r+c] for c in range(8)] for r in range(15)]
+def cells(c8):    # середина ракеты готовыми клетками: 3 от столбца 0 и 3 от столбца 1
+    o=[]
+    for f in(0,1):
+        for c in range(3):
+            for r in range(15):
+                p,q=R[r][f+2*c],R[r][f+2*c+1]; k=max(pr(p),pr(q)); t=litn if k>=8 else lit; pc=k<<6&0xC0
+                o+=[pc|(0x10 if c8 and pc!=0xC0 else 0),t[p]<<4|t[q]]
+    return o
+out.append('\tIF COLOR8'); db('RocketCells',cells(1)); out.append('\tELSE'); db('RocketCells',cells(0)); out.append('\tENDIF')
+v=bkref.VM(dict(m)); v.r[6]=0o760; v.wm=0; v.push(0o100); v.r[7]=S['ExpandSprite8']   # станция: ширина удваивается, как в оригинале
+while v.r[7]!=0o100: v.step()
+B=S['Sprite8Buf']+4; db('Boss8Spr',[v.m[B+16*r+c] for c in range(16) for r in range(62)],'16 x 62')
+for n,l in(('Sound8','Sound8$'),('SoundMillion','SoundMillionData'),('SoundHitAmmo',)*2,('ShootSnd','ShootSndData'),('SoundRocketDead',)*2,('SoundRocketFrags',)*2,('Sound7','Sound7$'),('SoundLiveBox','SoundLiveBoxCatch')):
+    a=S[l]; d=[w(a)]; a+=2
+    while w(a): d.append(max(1,round(w(a)*8/9))); a+=2
+    out.append(f'{n}:\tdw '+','.join(map(str,d+[0])))
+db('Font',sum([glyphs[c] for c in order],[]),'%d знаков по 10 строк'%len(order))
+out.append('; буквы К и М')
+for n,t in(('strGame2','GAME'),('strPause','ПАУЗА - 1'),('strMillion','МИЛЛИОН 0-8'),('strIgra','ИГРА'),('strOver','ОКОНЧЕНА')): out.append(n+':\tdb '+','.join(map(str,enc(t)))+',#FF')
+k,mm=enc('К')[0],enc('М')[0]
+out.append(f'KM_K\tequ {k}\nKM_M\tequ {mm}')
+open('src/data.inc','w').write('; Создано tools/convert.py - руками не править\n'+'\n'.join(out)+'\n')
+sh=lambda x:((x&63)|64)<<8|x>>6&255 if x else 0
+a=S['T46.Arr0']; open('src/stars.inc','w').write('; Stars0..Stars3\n'+'\n'.join('\tdw '+','.join('#%04X'%sh(w(a+16*i+2*j)) for j in range(8)) for i in range(4))+'\n')
