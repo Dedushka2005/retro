@@ -47,13 +47,36 @@ out.append('\tIF COLOR8'); db('RocketCells',cells(1)); out.append('\tELSE'); db(
 v=bkref.VM(dict(m)); v.r[6]=0o760; v.wm=0; v.push(0o100); v.r[7]=S['ExpandSprite8']   # станция: ширина удваивается, как в оригинале
 while v.r[7]!=0o100: v.step()
 B=S['Sprite8Buf']+4; db('Boss8Spr',[v.m[B+16*r+c] for c in range(16) for r in range(62)],'16 x 62')
-for n,l in(('Sound8','Sound8$'),('SoundMillion','SoundMillionData'),('SoundHitAmmo',)*2,('ShootSnd','ShootSndData'),('SoundRocketDead',)*2,('SoundRocketFrags',)*2,('Sound7','Sound7$'),('SoundLiveBox','SoundLiveBoxCatch')):
+for n,l in(('Sound8','Sound8$'),('SoundMillion','SoundMillionData'),('SoundHitAmmo',)*2,('ShootSnd','ShootSndData'),('SoundRocketDead',)*2,('SoundRocketFrags',)*2,('Sound7','Sound7$'),('SoundLiveBox','SoundLiveBoxCatch'),('Sound1','Sound1$'),('Sound2','Sound2$'),('Sound3','Sound3$'),('Sound4','Sound4$'),('Sound6','Sound6$')):
     a=S[l]; d=[w(a)]; a+=2
     while w(a): d.append(max(1,round(w(a)*8/9))); a+=2
     out.append(f'{n}:\tdw '+','.join(map(str,d+[0])))
 db('Font',sum([glyphs[c] for c in order],[]),'%d знаков по 10 строк'%len(order))
 out.append('; буквы К и М')
-for n,t in(('strGame2','GAME'),('strPause','ПАУЗА - 1'),('strMillion','МИЛЛИОН 0-8'),('strIgra','ИГРА'),('strOver','ОКОНЧЕНА')): out.append(n+':\tdb '+','.join(map(str,enc(t)))+',#FF')
+E=lambda t:','.join(map(str,enc(t)))
+for n,t in(('strPause','ПАУЗА - 1'),('strMillion','МИЛЛИОН 0-8'),('strIgra','ИГРА'),('strOver','ОКОНЧЕНА'),('strSecond','COENSD    ****  '),('strPresent','ПРЕДСТАВЛЯЕТ'),
+    ('strAuthor','БОРТНИК  БОРИС'),('strMoscow','г.МОСКВА'),('strDate','26.01.1991'),('strGame','GAME'),('strControl','УПРАВЛЕНИЕ')): out.append(n+':\tdb '+E(t)+',#FF')
+out.append('strBil:\tdb '+E('(C)  BIL ')+',#FF,'+E('corp')+',#FF,'+E('.')+',#FF')
+def snd(d): out.append('\tdw '+','.join(str(x if i==0 else max(1,round(x*8/9))) for i,x in enumerate(d))+',0')
+def menu(n,l,d):    # адрес экрана БК, ширина курсора в байтах, текст; в конце звук
+    out.append(n+':')
+    for a,b,t in l: out.append(f'\tdw #{0x4000+((a&63)<<8)+(a>>6&255):04X}\n\tdb {b},{E(t)},#FF')
+    snd(d)
+menu('datMenu',((0o62030,16,'ИГРА'),(0o64414,40,'УПРАВЛЕНИЕ'),(0o67014,40,'ИНФОРМАЦИЯ'),(0o71426,20,'ВЫХОД')),(5,0o1400,0o1600,0o1000))
+menu('datMenu1',((0o55014,40,'КЛАВИАТУРА'),(0o57420,32,'ДЖОЙСТИК'),(0o62026,20,'ВЫХОД')),(16,128,128,128,512))
+menu('datMenu2',((0o52610,4,'1 ДВИЖЕНИЕ →'),(0o55210,4,'2 ДВИЖЕНИЕ ←'),(0o57610,4,'3 ДВИЖЕНИЕ ↑'),(0o62210,4,'4 ДВИЖЕНИЕ ↓'),(0o64610,4,'5 ВЫСТРЕЛ')),(16,0o500,0o1000,0o300))
+menu('datMenu3',((0o61406,52,'ОТ КЛАВИАТУРЫ'),(0o64010,48,'ОТ ДЖОЙСТИКА'),(0o66410,48,'ПАРАЛЛЕЛЬНОЕ')),(16,512,192,512))
+def info(n,a):      # шагов по 2 строки, столбец-клетка, длина, знаки; 0 - конец
+    a=S[a]; out.append(n+':')
+    while M[a+3] or M[a+2]:
+        k,c,l=M[a:a+3]; assert k%2==0 and c%2==0
+        out.append(f'\tdb {k//2},{c//2},{l},'+E(bytes(M[a+3:a+3+l]).decode('koi8-r'))); a+=3+l
+    out.append(f'\tdb {(M[a]+1)//2},0,0,0')
+info('datInfo','datInfo$')
+db('SprDrop',M[S['SpriteDrop']:S['SpriteDrop']+11])
+a=S['SprBIL']; db('SprBIL',sum([[0]*9]+[[M[a+6*r+c] for r in range(9)] for c in range(6)]+[[0]*9],[]))
+a+=54; db('SprCopy',sum([[0]*11]+[[M[a+3*r+c] for r in range(11)] for c in range(3)]+[[0]*11],[]))
+db('sprSecond',M[S['sprSecond']:S['sprSecond']+180])
 k,mm=enc('К')[0],enc('М')[0]
 out.append(f'KM_K\tequ {k}\nKM_M\tequ {mm}')
 open('src/data.inc','w').write('; Создано tools/convert.py - руками не править\n'+'\n'.join(out)+'\n')

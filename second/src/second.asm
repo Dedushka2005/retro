@@ -34,6 +34,10 @@ VIDH    equ #98-#20
 STACK   equ #8FD0
 ROW6    equ %11111011
 
+        MACRO LDBK addr         ; HL = место в теневом экране для адреса экрана БК
+        ld hl,(high SHADOW+((addr)&63))*256+(((addr)>>6)&255)
+        ENDM
+
         org 0
 startprog:
         di
@@ -62,60 +66,43 @@ startprog:
         ld hl,#ACE1
         ld (Seed),hl
 
-; ---- начальный экран (пока вместо заставки и меню)
-Title:  ld sp,STACK
-        call ClearVideo
-        ld hl,#9800+72
-        ld de,strGame2
-        ld a,8
-        call WideText
-        ld hl,(high SHADOW+14)*256+190
-        ld de,strPause
-        call PutLine
-        IF STAGESEL
-        ld hl,(high SHADOW+10)*256+210
-        ld de,strMillion
-        call PutLine
-        ENDIF
-        call CheckKey
-        IF STAGESEL
-        ld a,%10111111          ; ряд 2: столбцы 2..4 - PC2..0, 5..9 - PA7..3
-        ld (PB),a
-        ld a,(PA)
-        ld c,a
-        ld a,(PC_)
-        and #0F
-        ld b,a
-        ld a,c
-        cpl
-        ld l,a
-        ld a,b
-        xor #0F
-        ld h,a
-        add hl,hl               ; к биту 15 сдвигаем: PC2 - "1"
-        add hl,hl
-        add hl,hl
-        add hl,hl
-        ld b,0
-.dg     inc b
-        add hl,hl
-        ld a,h
-        rlca
-        jp c,.df
-        ld a,b
-        cp 8
-        jp nz,.dg
-        ld b,0
-.df     ld a,b
-        ld (StartKM),a
-        ENDIF
-        call WaitRelease
+        call ClearVideo         ; и поля по бокам от картинки БК
+        jp Intro
 
 ; ================================================================================
 ;  Начало игры
 ; ================================================================================
 StartGame:
         ld sp,STACK
+        LDBK 42000o             ; полосы и окошко "ПАУЗА - 1"
+        ld bc,64*256+120
+        ld de,#00EE
+        call Trap30
+        LDBK 57014o
+        ld bc,40*256+16
+        ld de,0
+        call Trap30
+        ld a,#FA
+        ld bc,2*256+0
+        call SetText
+        LDBK 60116o
+        ld de,strPause
+        call Trap12
+        IF STAGESEL
+        ld hl,(high SHADOW+8)*256+176
+        ld bc,48*256+16
+        ld de,0
+        call Trap30
+        ld hl,(high SHADOW+10)*256+183
+        ld de,strMillion
+        call Trap12
+        ENDIF
+        call CheckKey
+        IF STAGESEL
+        call GetDigit
+        ld (StartKM),a
+        ENDIF
+        call WaitRelease
         call ClearVideo
         ld hl,GameVars
 .c      ld (hl),0
@@ -656,32 +643,90 @@ Tone:   ld a,SPK1
 ;  Клавиатура
 ; ================================================================================
 ; Направления складываются, как от джойстика оригинала, и стрелять можно на ходу
-Trap50: ld a,ROW6
-        ld (PB),a
+Trap50: ld a,(CtrlMode)
+        ld c,0
+        cp 1
+        ld hl,KeyTab
+        call nz,.scan
+        ld a,(CtrlMode)
+        or a
+        ld b,c
+        ld c,0
+        ld hl,KeyTab2
+        call nz,.scan
+        ld a,c
+        or b
+        ld c,a                  ; биты 4..0: вправо, влево, вверх, вниз, огонь
         ld hl,0
-        ld a,(PC_)
-        rrca                    ; PC0 - вниз
-        jp c,.n1
+        rrca
+        rrca
+        jp nc,.n1
         ld hl,300o
-.n1     rrca                    ; PC1 - вверх
-        jp c,.n2
+.n1     rrca
+        jp nc,.n2
         ld de,-300o
         add hl,de
-.n2     ld a,(PA)
-        ld b,a
-        and %00000100           ; вправо
-        jp nz,.n3
-        inc hl
-.n3     ld a,b
-        and %00010000           ; влево
-        jp nz,.n4
+.n2     rrca
+        jp nc,.n3
         dec hl
+.n3     rrca
+        jp nc,.n4
+        inc hl
 .n4     ld (GrowRocketAddr),hl
-        ld a,b
-        cpl
-        and %00100000
+        ld a,c
+        and 1
         ld (FireFlag),a
         ret
+.scan   push bc
+        ld b,5
+.k      ld a,(hl)
+        ld (PB),a
+        inc hl
+        ld e,(hl)
+        ld d,high PA
+        inc hl
+        ld a,(de)
+        and (hl)
+        inc hl
+        sub 1                   ; CY - нажата
+        ld a,c
+        rla
+        ld c,a
+        dec b
+        jp nz,.k
+        ld a,c
+        pop bc
+        ld c,a
+        ret
+        IF STAGESEL
+; цифра на клавиатуре -> A, не цифра - 0
+GetDigit:
+        ld a,%10111111          ; ряд 2: столбцы 2..4 - PC2..0, 5..9 - PA7..3
+        ld (PB),a
+        ld a,(PA)
+        cpl
+        ld l,a
+        ld a,(PC_)
+        and #0F
+        xor #0F
+        ld h,a
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        add hl,hl
+        ld b,0
+.dg     inc b
+        add hl,hl
+        ld a,h
+        rlca
+        ld a,b
+        ret c
+        cp 8
+        jp nz,.dg
+        xor a
+        ret
+        ENDIF
+
 ; 1 - пауза до нажатия другой клавиши
 PauseKey:
         ld a,%10111111
@@ -1183,79 +1228,6 @@ GlyphAdr:
         ex de,hl
         pop hl
         ret
-; строка обычных букв: DE - текст, HL - тень
-PutLine:
-        ld a,(de)
-        inc de
-        cp #FF
-        ret z
-        push de
-        push hl
-        call GlyphAdr
-        ld c,10
-        call PutGlyph
-        pop hl
-        pop de
-        ld a,h
-        add a,4
-        ld h,a
-        jp PutLine
-; широкие синие буквы: точка - клетка x A строк. HL - видео, DE - текст
-WideText:
-        ld (WtLines),a
-        ld a,C_BLUE
-        ld (PC_),a
-.ch     ld a,(de)
-        inc de
-        cp #FF
-        ret z
-        push de
-        push hl
-        call GlyphAdr
-        inc de
-        ld a,(WtLines)
-        ld c,a
-        ld b,8
-.r      push bc
-        ld a,(de)
-        inc de
-        push de
-        push hl
-        ld e,a
-        ld d,(high (#B800))
-.b      ld a,e
-        rrca
-        ld e,a
-        sbc a,a
-        ld b,c
-.f      ld (hl),a
-        inc l
-        dec b
-        jp nz,.f
-        ld a,l
-        sub c
-        ld l,a
-        inc h
-        ld a,e
-        ld a,(WtCol)
-        inc a
-        and 7
-        ld (WtCol),a
-        jp nz,.b
-        pop hl
-        ld a,l
-        add a,c
-        ld l,a
-        pop de
-        pop bc
-        dec b
-        jp nz,.r
-        pop hl
-        ld a,h
-        add a,8
-        ld h,a
-        pop de
-        jp .ch
 
 ; ================================================================================
 ;  Оружейный ящик
@@ -2351,22 +2323,25 @@ RocketDead:
 GameWon:                        ; (финал - следующий этап работы)
 GameOver:
         ld sp,STACK
-        call ClearVideo
+        ld a,#EE                ; слово растёт прямо поверх поля боя
+        ld (WtVal),a
         ld a,1
-.g      push af
-        ld hl,#9800+20
         ld de,strIgra
-        call WideText
-        ld hl,SndGrow
-        call Trap14
-        pop af
-        inc a
-        cp 7
+.g      ld bc,7*256+35
+        call Grow
         jp nz,.g
-        ld hl,(#98)*256+176
+        ld bc,1*256+1
+        xor a
+        call SetText
+        LDBK 40040o
+        ld a,10
+        ld b,184
+        call Trap20
+        LDBK 66000o
         ld de,strOver
-        call RedText
-        ld hl,Score             ; цифры счёта
+        ld bc,5*256+#77
+        call Trap06
+        ld hl,Score             ; цифры счёта и два нуля
         ld de,ScoreTxt
         ld b,3
 .s      ld a,(hl)
@@ -2375,68 +2350,20 @@ GameOver:
         inc de
         dec b
         jp nz,.s
-        ld a,#FF
+        xor a
         ld (de),a
-        ld hl,(#98+10)*256+104
+        inc de
+        ld (de),a
+        inc de
+        dec a
+        ld (de),a
+        LDBK 54414o
         ld de,ScoreTxt
-        call RedText
+        ld bc,5*256+#FF
+        call Trap06
         call CheckKey
         call WaitRelease
-        jp Title
-; красные буквы x5: точка - полклетки. HL - видео, DE - текст
-RedText:
-        ld a,C_RED
-        ld (PC_),a
-.ch     ld a,(de)
-        inc de
-        cp #FF
-        ret z
-        push de
-        push hl
-        call GlyphAdr
-        inc de
-        ld b,8
-.r      push bc
-        ld a,(de)
-        inc de
-        push de
-        push hl
-        ld d,a
-        ld b,4
-.b      ld e,0
-        ld a,d
-        rrca
-        jp nc,.z1
-        ld e,#F0
-.z1     rrca
-        ld d,a
-        ld a,e
-        jp nc,.z2
-        or #0F
-.z2     REPT 5
-        ld (hl),a
-        inc l
-        ENDR
-        ld a,l
-        sub 5
-        ld l,a
-        inc h
-        dec b
-        jp nz,.b
-        pop hl
-        ld a,l
-        add a,5
-        ld l,a
-        pop de
-        pop bc
-        dec b
-        jp nz,.r
-        pop hl
-        ld a,h
-        add a,4
-        ld h,a
-        pop de
-        jp .ch
+        jp DrawMenu1
 
 ; ================================================================================
 ;  Коробка с жизнью
@@ -2528,6 +2455,7 @@ LiveBoxProc:
 
 SndGrow: dw 16,57,0
         include "lib.asm"
+        include "intro.asm"
         include "objects.asm"
 Trap40: call SprAt              ; стирание по битам
 FuncBic: SPR_BEGIN FuncBic
@@ -2548,6 +2476,9 @@ InitTab:
         db 1,145o               ; Counter3, Counter4
         dw 460o,103o,1237o      ; Counter5, Counter6, Counter7
         db 0,1                  ; Counter72, Counter8
+        db ROW6,low PA,%00000100, ROW6,low PA,%00010000, ROW6,low PC_,%0010, ROW6,low PC_,%0001, ROW6,low PA,%00100000
+        db #EF,low PC_,%0010, #EF,low PC_,%1000, #DF,low PC_,%0100, #EF,low PC_,%0100, ROW6,low PA,%00100000 ; В Ф Ц Ы пробел
+        db 0                    ; CtrlMode
 InitTabEnd:
         include "data.inc"
 endprog:
@@ -2581,6 +2512,9 @@ Counter6 ds 2
 Counter7 ds 2
 Counter72 ds 1
 Counter8 ds 1
+KeyTab  ds 15           ; вправо, влево, вверх, вниз, огонь: ряд, порт, бит
+KeyTab2 ds 15           ; "джойстик"
+CtrlMode ds 1           ; 0 - клавиатура, 1 - "джойстик", 2 - оба
 Tog4    ds 1
 Tog5    ds 1
 Tog7    ds 1
@@ -2606,7 +2540,7 @@ WtCol   ds 1
 NewWpn  ds 1
 SlotW   ds 1
 SlotN   ds 1
-ScoreTxt ds 4
+ScoreTxt ds 6
 ShootDelay ds 1
 LiveN   ds 1+18           ; живые пули: сколько и младшие байты их адресов
 MeteorRtTbl ds 16
@@ -2653,4 +2587,25 @@ DIRTYMAX equ 40
 DirtyN  ds 1            ; задетые места станции: столбец/строка, размер
 DirtyC  ds 4*DIRTYMAX
 GameVarsEnd:
+InSplash ds 1
+RingK   ds 1
+RingC0  ds 1
+RingC1  ds 1
+TRep    ds 1
+TOff    ds 1
+WtVal   ds 1
+WtPix   ds 1
+T16Y    ds 1
+T16Buf  ds 16
+T22X    ds 2
+T22Buf  ds 12
+MenuLast ds 1
+MenuItem ds 1
+LnHead  ds 1
+LnCnt   ds 1
+LnRow   ds 1
+LnCells ds 1
+        align 256
+LnTab   ds 4*32
+TMTab   ds 32
 VARSEND:

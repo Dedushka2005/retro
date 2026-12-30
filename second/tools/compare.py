@@ -29,7 +29,7 @@ v.push(0o100); v.r[7]=S['ExpandSprite8']
 while v.r[7]!=0o100: v.step()
 BUF=(S['Sprite8Buf'],996); buf=bytes(v.m[BUF[0]:BUF[0]+996])
 v.r[6]=0o760; v.r[7]=S['StartGame$']; v.key=0o33; assert v.until(S['GameLoop$']); v.key=None; v.ww(S['CtrlMode'],1)
-e=Emu(R+'/second5.bin'); y=syms(symf); assert e.until(y['CheckKey']); e.ms(100); e.press(6,7,100); assert e.until(y['GameLoop'],20000)
+e=Emu(R+'/second5.bin'); y=syms(symf); assert e.start(y)
 seed[0]=sd*7919%65535+1; e.mem[y['Seed']]=seed[0]&255; e.mem[y['Seed']+1]=seed[0]>>8
 sv=lambda n:bytes(e.mem[y[n]:y[n]+1])[0]
 def setl(n):

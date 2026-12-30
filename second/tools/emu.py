@@ -30,6 +30,9 @@ class Emu:
                 for i in range(8):
                     if v>>(7-i)&1: px[c*8+i,y]=rgb
         im.resize((384*k,256*k),0).save(name)
+    def start(s,y,digit=None):  # мимо заставки и меню - сразу к началу игры
+        s.until(y['Intro']); ctypes.c_uint16.in_dll(s.l,'PC').value=y['StartGame']; s.until(y['CheckKey']); s.ms(100)
+        s.press(*(digit or (6,7)),100); return s.until(y['GameLoop'],20000)
     def w(s,a): return s.mem[a]|s.mem[a+1]<<8
 def syms(f):
     r={}
