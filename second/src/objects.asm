@@ -1012,10 +1012,10 @@ Clr2:   xor a
         jp c,FlushC
         xor 1
         ld h,a
-        ld a,(hl)
         inc l
+        ld a,(hl)
+        dec l                   ; dec портит Z, поэтому or - последним
         or (hl)
-        dec l
         jp nz,FlushC
         ld a,h
         and #FE
@@ -1086,10 +1086,10 @@ Put2:   ld (hl),#AA
         jp c,FlushC
         xor 1
         ld h,a
-        ld a,(hl)
         inc l
+        ld a,(hl)
+        dec l                   ; dec портит Z, поэтому or - последним
         or (hl)
-        dec l
         jp nz,FlushC
         ld a,h
         rrca

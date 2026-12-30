@@ -2186,12 +2186,13 @@ ObjectFragScattrAnim:
         ld hl,FragSnd
         inc (hl)
         ld a,(hl)
-        cp 3
+.th     cp 3                    ; финал меняет: только первый звук за такт
         ld hl,Sound7
         jp c,Trap14
-        ld hl,Sound7s           ; третий взрыв за такт и дальше - короче: на БК
+.sh     ld hl,Sound7s           ; третий взрыв за такт и дальше - короче: на БК
         jp Trap14               ; рисование быстрее, а темп нужен тот же
 Sound7s: dw 2,28,0
+        ASSERT low Sound7s < 254 ; Sound7s+2 - тишина
 ; DE - осколок, HL - нижняя граница: вылетел за край -> DE=0
 FragOut:
         ld a,e

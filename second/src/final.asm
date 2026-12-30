@@ -54,11 +54,15 @@ GameWon:
         call ClearShadow
         ld hl,40070o
         ld (FinPos),hl
+        ld bc,(low Sound7s+2)*256+2
+        call .snd
 .down   call Rnd
         ld a,h
         add a,#40
         ld h,a
-        call WeaponHit
+        ld a,(FinPos)           ; темп: взрыв раз в четыре такта, на БК - каждый такт
+        and #C0
+        call z,WeaponHit
         ld hl,0
         ld (RocketAddr),hl
         call ObjectFragScattrAnim
@@ -231,6 +235,8 @@ GameWon:
         jp nz,.off
 
 .txt    call ClearVideo
+        ld bc,(low Sound7s)*256+3
+        call .snd
         call BlueSwap
         ld de,C_RED*256+#55
         call FinTx
@@ -254,6 +260,11 @@ GameWon:
         call .edge
         call ExpandBoss
         jp DrawMenu1
+.snd    ld a,b                  ; звук осколков: B - какой, C - с которого по счёту
+        ld (ObjectFragScattrAnim.sh+1),a
+        ld a,c
+        ld (ObjectFragScattrAnim.th+1),a
+        ret
 .edge   ld (Clr2.edge+1),a
         ld (Put2.edge+1),a
         ret
